@@ -1,6 +1,26 @@
-const fs = require("fs/promises");
+const { Readable } = require("stream");
 const cloudinary = require("../config/cloudinary");
 const logger = require("../utils/logger");
+
+const uploadBufferToCloudinary = (buffer) => {
+  return new Promise((resolve, reject) => {
+    const uploadStream = cloudinary.uploader.upload_stream(
+      {
+        folder: "gallery-saas"
+      },
+      (error, result) => {
+        if (error) {
+          reject(error);
+          return;
+        }
+
+        resolve(result);
+      }
+    );
+
+    Readable.from(buffer).pipe(uploadStream);
+  });
+};
 
 const uploadImages = async (req, res, next) => {
   try {
@@ -12,17 +32,7 @@ const uploadImages = async (req, res, next) => {
     }
 
     const uploadResults = await Promise.all(
-      req.files.map(async (file) => {
-        const result = await cloudinary.uploader.upload(file.path, {
-          folder: "gallery-saas"
-        });
-
-        await fs.unlink(file.path).catch(() => {
-          logger.error(`Failed to delete temp file: ${file.path}`);
-        });
-
-        return result;
-      })
+      req.files.map((file) => uploadBufferToCloudinary(file.buffer))
     );
 
     const imageUrls = uploadResults.map((result) => result.secure_url);
